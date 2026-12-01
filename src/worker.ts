@@ -204,9 +204,72 @@ function jsonRpcError(id: number | string | null, code: number, message: string)
   };
 }
 
+// --- Per-call attribution logging (G.19 item 5 / v1.4.1) -------------------
+// We log ONE structured line per MCP call so we can tell which assistant is
+// calling us (Claude / ChatGPT / Grok / Cursor / …) over the gifting season.
+// The line records the calling SOFTWARE only, never the user or what they save:
+//   * NEVER the `url` / `title` arguments (that is user content);
+//   * NEVER any end-user identity;
+//   * NEVER an IP (Cloudflare holds the connection IP transiently; we do not
+//     write it). `clientInfo` arrives only on `initialize` (the server is
+//     stateless, so it cannot be carried onto a later tools/call).
+// Read in the Cloudflare dashboard → Workers & Pages → wishfinity-mcp-plusw →
+// Observability → Logs (filter on the `mcplog` key). Enabled by
+// [observability] in wrangler.toml.
+interface ClientMeta {
+  ua?: string;
+  originHost?: string;
+  refererHost?: string;
+}
+
+// Reduce an Origin/Referer header to its HOST only — never a path or query, so
+// no accidental capture of anything a full URL might carry.
+function hostOnly(value: string | null): string | undefined {
+  if (!value) return undefined;
+  try {
+    return new URL(value).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function clientMetaFromRequest(request: Request): ClientMeta {
+  const h = request.headers;
+  return {
+    ua: h.get("user-agent") || undefined,
+    originHost: hostOnly(h.get("origin")),
+    refererHost: hostOnly(h.get("referer")),
+  };
+}
+
+// Emit the one attribution line. Explicitly PICKS the allowed fields — it never
+// serialises `params` (which holds the tool arguments), so user content cannot
+// leak in even if the shape changes.
+function logMcpCall(method: string, params: any, meta: ClientMeta): void {
+  const record: Record<string, unknown> = {
+    at: new Date().toISOString(),
+    method,
+  };
+  if (method === "tools/call" && typeof params?.name === "string") {
+    record.tool = params.name;
+  }
+  if (method === "initialize" && params?.clientInfo) {
+    if (typeof params.clientInfo.name === "string") record.clientName = params.clientInfo.name;
+    if (typeof params.clientInfo.version === "string") record.clientVersion = params.clientInfo.version;
+  }
+  if (meta.ua) record.ua = meta.ua;
+  if (meta.originHost) record.originHost = meta.originHost;
+  if (meta.refererHost) record.refererHost = meta.refererHost;
+  // Single marker key so the line is easy to filter in Workers Logs.
+  console.log(JSON.stringify({ mcplog: record }));
+}
+
 // Handle MCP JSON-RPC requests
-async function handleMcpRequest(request: any): Promise<object> {
+async function handleMcpRequest(request: any, meta: ClientMeta = {}): Promise<object> {
   const { method, params, id } = request;
+
+  // Attribution: log the calling software for every MCP method, before we act.
+  logMcpCall(method, params, meta);
 
   switch (method) {
     case "initialize":
@@ -219,7 +282,7 @@ async function handleMcpRequest(request: any): Promise<object> {
         },
         serverInfo: {
           name: "wishfinity-mcp-plusw",
-          version: "1.4.0",
+          version: "1.4.1",
         },
       });
 
@@ -412,7 +475,7 @@ export default {
         JSON.stringify({
           status: "ok",
           server: "wishfinity-mcp-plusw",
-          version: "1.4.0",
+          version: "1.4.1",
           transport: "streamable-http",
         }),
         {
@@ -482,10 +545,14 @@ export default {
       if (request.method === "POST") {
         try {
           const body = await request.json();
-          
+          // Client attribution (host-only Origin/Referer, UA) from the HTTP
+          // request — the only place the headers are available. Passed into
+          // the stateless handler; never includes args, identity or IP.
+          const meta = clientMetaFromRequest(request);
+
           // Handle batched requests
           if (Array.isArray(body)) {
-            const responses = await Promise.all(body.map(handleMcpRequest));
+            const responses = await Promise.all(body.map((r) => handleMcpRequest(r, meta)));
             return new Response(JSON.stringify(responses), {
               headers: {
                 "Content-Type": "application/json",
@@ -495,7 +562,7 @@ export default {
           }
 
           // Handle single request
-          const response = await handleMcpRequest(body);
+          const response = await handleMcpRequest(body, meta);
           return new Response(JSON.stringify(response), {
             headers: {
               "Content-Type": "application/json",

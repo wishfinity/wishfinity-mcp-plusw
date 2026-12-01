@@ -178,9 +178,57 @@ function jsonRpcError(id, code, message) {
         error: { code, message },
     };
 }
+// Reduce an Origin/Referer header to its HOST only — never a path or query, so
+// no accidental capture of anything a full URL might carry.
+function hostOnly(value) {
+    if (!value)
+        return undefined;
+    try {
+        return new URL(value).host || undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+function clientMetaFromRequest(request) {
+    const h = request.headers;
+    return {
+        ua: h.get("user-agent") || undefined,
+        originHost: hostOnly(h.get("origin")),
+        refererHost: hostOnly(h.get("referer")),
+    };
+}
+// Emit the one attribution line. Explicitly PICKS the allowed fields — it never
+// serialises `params` (which holds the tool arguments), so user content cannot
+// leak in even if the shape changes.
+function logMcpCall(method, params, meta) {
+    const record = {
+        at: new Date().toISOString(),
+        method,
+    };
+    if (method === "tools/call" && typeof params?.name === "string") {
+        record.tool = params.name;
+    }
+    if (method === "initialize" && params?.clientInfo) {
+        if (typeof params.clientInfo.name === "string")
+            record.clientName = params.clientInfo.name;
+        if (typeof params.clientInfo.version === "string")
+            record.clientVersion = params.clientInfo.version;
+    }
+    if (meta.ua)
+        record.ua = meta.ua;
+    if (meta.originHost)
+        record.originHost = meta.originHost;
+    if (meta.refererHost)
+        record.refererHost = meta.refererHost;
+    // Single marker key so the line is easy to filter in Workers Logs.
+    console.log(JSON.stringify({ mcplog: record }));
+}
 // Handle MCP JSON-RPC requests
-async function handleMcpRequest(request) {
+async function handleMcpRequest(request, meta = {}) {
     const { method, params, id } = request;
+    // Attribution: log the calling software for every MCP method, before we act.
+    logMcpCall(method, params, meta);
     switch (method) {
         case "initialize":
             return jsonRpcResponse(id, {
@@ -192,7 +240,7 @@ async function handleMcpRequest(request) {
                 },
                 serverInfo: {
                     name: "wishfinity-mcp-plusw",
-                    version: "1.4.0",
+                    version: "1.4.1",
                 },
             });
         case "notifications/initialized":
@@ -356,7 +404,7 @@ export default {
             return new Response(JSON.stringify({
                 status: "ok",
                 server: "wishfinity-mcp-plusw",
-                version: "1.4.0",
+                version: "1.4.1",
                 transport: "streamable-http",
             }), {
                 headers: {
@@ -412,9 +460,13 @@ export default {
             if (request.method === "POST") {
                 try {
                     const body = await request.json();
+                    // Client attribution (host-only Origin/Referer, UA) from the HTTP
+                    // request — the only place the headers are available. Passed into
+                    // the stateless handler; never includes args, identity or IP.
+                    const meta = clientMetaFromRequest(request);
                     // Handle batched requests
                     if (Array.isArray(body)) {
-                        const responses = await Promise.all(body.map(handleMcpRequest));
+                        const responses = await Promise.all(body.map((r) => handleMcpRequest(r, meta)));
                         return new Response(JSON.stringify(responses), {
                             headers: {
                                 "Content-Type": "application/json",
@@ -423,7 +475,7 @@ export default {
                         });
                     }
                     // Handle single request
-                    const response = await handleMcpRequest(body);
+                    const response = await handleMcpRequest(body, meta);
                     return new Response(JSON.stringify(response), {
                         headers: {
                             "Content-Type": "application/json",
