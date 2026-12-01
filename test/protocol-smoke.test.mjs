@@ -28,7 +28,14 @@ const STDIO_ENTRY = join(REPO, "dist", "index.js");
 // change, it is a deliberate protocol-visible change and this harness should
 // be updated in the same commit — never silently.
 const SERVER_NAME = "wishfinity-mcp-plusw";
-const SERVER_VERSION = "1.4.0";
+// v1.4.1 (G.19 item 5) is a WORKER-ONLY logging release: only the Cloudflare
+// Worker is redeployed, so only its serverInfo + /health report 1.4.1. npm, the
+// MCP registry and the stdio server are NOT republished and stay 1.4.0. The two
+// constants encode that deliberate, documented divergence (realigned at the
+// next real release). See G.19-02.
+const STDIO_VERSION = "1.4.0"; // npm package / dist/index.js serverInfo
+const WORKER_VERSION = "1.4.1"; // deployed Worker serverInfo + /health
+const SERVER_VERSION = STDIO_VERSION; // alias used by the stdio assertions
 const ADVERTISED_PROTOCOL = "2025-06-18"; // what the server returns when not asked for a supported legacy one
 const LEGACY_PROTOCOL = "2024-11-05"; // a legacy revision that must still negotiate (back-compat)
 const TOOL_NAME = "add_to_wishlist";
@@ -343,7 +350,7 @@ test("http transport (in-process worker.fetch)", async (t) => {
       capabilities: {}, clientInfo: { name: "smoke", version: "0" },
     }))).json();
     assert.equal(def.result.serverInfo.name, SERVER_NAME, "serverInfo.name");
-    assert.equal(def.result.serverInfo.version, SERVER_VERSION, "serverInfo.version");
+    assert.equal(def.result.serverInfo.version, WORKER_VERSION, "serverInfo.version (Worker-only 1.4.1)");
     assert.equal(def.result.protocolVersion, ADVERTISED_PROTOCOL, "advertised protocolVersion");
     t.diagnostic(`http advertised protocolVersion = ${def.result.protocolVersion}`);
     // Back-compat: a client requesting legacy 2024-11-05 still negotiates it.
@@ -469,6 +476,56 @@ test("http transport (in-process worker.fetch)", async (t) => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.status, "ok");
-    assert.equal(body.version, SERVER_VERSION);
+    assert.equal(body.version, WORKER_VERSION);
+  });
+
+  // v1.4.1 (G.19 item 5): per-call attribution logging. Proves the log line
+  // records the calling SOFTWARE (clientInfo on initialize, UA, host-only
+  // Origin/Referer) and NEVER the url/title arguments, an identity or an IP.
+  await t.test("attribution logging records the client, never args/identity/IP", async () => {
+    // Distinctive probe values so any leak is unmistakable.
+    const SECRET_URL = "https://www.secret-shop-probe.com/dp/PROBESKU0001";
+    const SECRET_TITLE = "Probe Gift Item ZZZ";
+    const UA = "claude-probe/1.0";
+    const ORIGIN = "https://claude.ai";
+    const REFERER = "https://claude.ai/chat/probe-secret-path?q=leak"; // path+query must be dropped
+
+    const captured = [];
+    const origLog = console.log;
+    console.log = (...a) => { captured.push(a.map(String).join(" ")); };
+    try {
+      const headers = { "Content-Type": "application/json", "User-Agent": UA, Origin: ORIGIN, Referer: REFERER };
+      const send = (rpcBody) =>
+        worker.fetch(new Request("https://mcp.wishfinity.com/mcp", { method: "POST", headers, body: JSON.stringify(rpcBody) }), {});
+      await send(rpc("initialize", { capabilities: {}, clientInfo: { name: "attribution-probe", version: "9.9.9" } }));
+      await send(rpc("tools/call", { name: TOOL_NAME, arguments: { url: SECRET_URL, title: SECRET_TITLE } }));
+      await send(rpc("tools/call", { name: TOOL_NAME, arguments: { title: SECRET_TITLE } }));
+    } finally {
+      console.log = origLog;
+    }
+
+    const lines = captured.filter((l) => l.includes("mcplog")).map((l) => JSON.parse(l).mcplog);
+    assert.ok(lines.length >= 3, "one log line per MCP call");
+    for (const r of lines) {
+      assert.ok(typeof r.at === "string" && typeof r.method === "string", "each line carries a timestamp + method");
+      assert.equal(r.ua, UA, "User-Agent captured");
+      assert.equal(r.originHost, "claude.ai", "Origin reduced to host only");
+      assert.equal(r.refererHost, "claude.ai", "Referer reduced to host only (path/query dropped)");
+    }
+    const init = lines.find((r) => r.method === "initialize");
+    assert.equal(init.clientName, "attribution-probe", "clientInfo.name captured on initialize");
+    assert.equal(init.clientVersion, "9.9.9", "clientInfo.version captured on initialize");
+    const call = lines.find((r) => r.method === "tools/call");
+    assert.equal(call.tool, TOOL_NAME, "tool name captured on tools/call");
+    assert.ok(!("clientName" in call), "no clientInfo on a tools/call (stateless: only on initialize)");
+
+    // The crux — nothing sensitive anywhere in the captured stream.
+    const blob = captured.join("\n");
+    assert.ok(!blob.includes("PROBESKU0001"), "the url argument value is NOT logged");
+    assert.ok(!blob.includes("secret-shop-probe.com"), "the url argument host is NOT logged");
+    assert.ok(!blob.includes("Probe Gift Item"), "the title argument is NOT logged");
+    assert.ok(!blob.includes("arguments"), "the raw arguments object is NOT logged");
+    assert.ok(!blob.includes("probe-secret-path"), "the Referer path/query is dropped");
+    assert.ok(!/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(blob), "no IPv4 address is logged");
   });
 });
