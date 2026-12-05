@@ -1,10 +1,10 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "wishfinity",
-  "version": "1.2.5",
-  "description": "Save any product link to your Wishfinity wishlist.",
+  "version": "1.4.0",
+  "description": "Save any product to your Wishfinity wishlist, from a product link or just a product name.",
   "author": {
-    "name": "Wishfinity",
+    "name": "EGGTOOTH LLC",
     "url": "https://wishfinity.com"
   },
   "homepage": "https://wishfinity.com",
@@ -16,10 +16,10 @@
       "interface": {
         "displayName": "Wishfinity +W",
         "shortDescription": "Save products to your wishlist",
-        "longDescription": "Wishfinity +W saves any product to your universal Wishfinity wishlist. Share a product page link and +W returns a link that saves it to wishfinity.com, where you can find it again, sort it into lists, and share it with friends and family. It works with any store; Wishfinity looks up the product's name, description, image and price itself when the link is opened. People without an account can sign up when they open the link.",
-        "developerName": "Wishfinity",
+        "longDescription": "Wishfinity is a universal wishlist: one place to keep the things you want from any store, organize them into lists for birthdays, holidays and everything in between, and share them with the people who shop for you.\n\nWith Wishfinity +W, ChatGPT can save to your wishlist while you shop, research or brainstorm gifts. Say \"save this for later,\" \"add this to my wishlist,\" or \"save this as a gift idea for my mom,\" and ChatGPT shows a \"+W Save to Wishfinity\" button.\n\nFrom a product page, Wishfinity fills in the product's name, description, image and price. No product page? Save it by name, like \"a cozy wool blanket\" or \"a day at the spa,\" and Wishfinity opens with the name filled in so you can add details later. Nothing is saved until you open the link and confirm. From there you can sort it into a list and choose who can see it.\n\nWorks with any retailer: Amazon, Target, Etsy, independent shops and more. If you share a search or category page, ChatGPT will let you know that a single product page works best. New to Wishfinity? Opening the link lets you sign up with Apple, Google or email; no password needed.\n\nWhat it does: creates a save link for a product page or a product name.\nWhat it doesn't do: it doesn't sign in to your account from ChatGPT, and it doesn't read, change or delete your existing lists.",
+        "developerName": "EGGTOOTH LLC",
         "category": "Shopping",
-        "capabilities": ["Save a product link to a Wishfinity wishlist"],
+        "capabilities": ["Save a product link or a product name to a Wishfinity wishlist"],
         "websiteURL": "https://wishfinity.com",
         "privacyPolicyURL": "https://info.wishfinity.com/privacy",
         "termsOfServiceURL": "https://info.wishfinity.com/terms",
@@ -27,6 +27,7 @@
         "defaultPrompt": [
           "Save this for later: [product link]",
           "Add this to my Wishfinity wishlist",
+          "Add a cooking class to my Wishfinity wishlist",
           "Save this as a gift idea for my mom"
         ],
         "composerIcon": "./assets/icon.png",
