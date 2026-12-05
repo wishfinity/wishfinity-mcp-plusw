@@ -1,10 +1,10 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "wishfinity",
-  "version": "1.2.5",
-  "description": "Save any product link to your Wishfinity wishlist.",
+  "version": "1.4.0",
+  "description": "Save any product to your Wishfinity wishlist, from a product link or just a product name.",
   "author": {
-    "name": "Wishfinity",
+    "name": "EGGTOOTH LLC",
     "url": "https://wishfinity.com"
   },
   "homepage": "https://wishfinity.com",
@@ -16,10 +16,10 @@
       "interface": {
         "displayName": "Wishfinity +W",
         "shortDescription": "Save products to your wishlist",
-        "longDescription": "Wishfinity +W saves any product to your universal Wishfinity wishlist. Share a product page link and +W returns a link that saves it to wishfinity.com, where you can find it again, sort it into lists, and share it with friends and family. It works with any store; Wishfinity looks up the product's name, description, image and price itself when the link is opened. People without an account can sign up when they open the link.",
-        "developerName": "Wishfinity",
+        "longDescription": "<<PENDING Distribution copy — DO NOT SUBMIT AS-IS. Paste the v1.4.0 longDescription (~1,320 chars, mentions saving by name, NO support email in the copy) from Shared-PlusW-Distribution/drafts-for-Lee/2026-11-23-v1.4.0-Listing-And-Page-Updates.md §2. That folder is not on this Mac; CC must not paraphrase the copy (brief mcp-plusw-2026-12-05-31 S-1).>>",
+        "developerName": "EGGTOOTH LLC",
         "category": "Shopping",
-        "capabilities": ["Save a product link to a Wishfinity wishlist"],
+        "capabilities": ["Save a product link or a product name to a Wishfinity wishlist"],
         "websiteURL": "https://wishfinity.com",
         "privacyPolicyURL": "https://info.wishfinity.com/privacy",
         "termsOfServiceURL": "https://info.wishfinity.com/terms",
@@ -27,6 +27,7 @@
         "defaultPrompt": [
           "Save this for later: [product link]",
           "Add this to my Wishfinity wishlist",
+          "Add a cooking class to my Wishfinity wishlist",
           "Save this as a gift idea for my mom"
         ],
         "composerIcon": "./assets/icon.png",

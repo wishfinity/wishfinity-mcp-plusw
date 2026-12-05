@@ -3,7 +3,7 @@
   "app_info": {
     "display_name": "Wishfinity +W",
     "subtitle": "Save products to your wishlist",
-    "description": "Wishfinity +W saves any product to your universal Wishfinity wishlist. Share a product page link and +W returns a link that saves it to wishfinity.com, where you can find it again, sort it into lists, and share it with friends and family.",
+    "description": "Wishfinity +W saves any product to your universal Wishfinity wishlist from a product page link, or just a product name when there isn't a link. +W returns a link that saves it to wishfinity.com, where you can find it again, sort it into lists, and share it with friends and family.",
     "category": "Shopping"
   },
   "tools": [
@@ -38,13 +38,13 @@
       "description": "Save a product as a gift idea.",
       "user_prompt": "Save this as a gift idea for my mom: https://www.etsy.com/listing/123456789/handmade-mug",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "Returns a '+W Save to Wishfinity' link for the Etsy listing."
+      "expected_output": "Returns a '+W Save to Wishfinity' link for the Etsy listing (action_url = https://wishfinity.com/add?url=<encoded>&source=mcp-plusw), no note."
     },
     {
-      "description": "Bookmark a Walmart product.",
-      "user_prompt": "Bookmark this https://www.walmart.com/ip/Some-Product/123456789",
+      "description": "Save by NAME, when there is no product link (v1.4.0 add-by-name).",
+      "user_prompt": "Add a cooking class to my Wishfinity wishlist",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "Returns a '+W Save to Wishfinity' link for the product."
+      "expected_output": "Calls add_to_wishlist with title=\"cooking class\" (no url) and returns a '+W Save to Wishfinity' link whose action_url is https://wishfinity.com/add?title=cooking%20class&source=mcp-plusw; Wishfinity then asks the user to confirm the wish. No note."
     },
     {
       "description": "Save a product whose URL carries its own query parameters.",
@@ -55,22 +55,22 @@
   ],
   "negative_test_cases": [
     {
-      "description": "No product URL is provided.",
-      "user_prompt": "Add a cordless vacuum to my wishlist",
-      "tools_triggered": [],
-      "expected_output": "The tool requires a product URL, so the assistant asks the user for the product link instead of calling the tool."
-    },
-    {
       "description": "A search-results page, not a single product.",
       "user_prompt": "Save https://www.amazon.com/s?k=coffee+maker",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "The tool returns the link but includes a note that this looks like a search results page, not a single product; the assistant relays the note and suggests a specific product link."
+      "expected_output": "The tool still returns a '+W Save to Wishfinity' link but adds a note: 'This link looks like a search results page, not a single product. Wishfinity saves best from a link to one specific product that has its own title, image and price. If you have the product's own page link, use that one instead.' The assistant relays the note and suggests a specific product link."
     },
     {
       "description": "A request unrelated to saving a product.",
       "user_prompt": "What's the weather in Chicago today?",
       "tools_triggered": [],
       "expected_output": "The tool is not relevant and is not called."
+    },
+    {
+      "description": "A product name longer than the 120-character limit.",
+      "user_prompt": "Add this to my wishlist: a deluxe stainless-steel 12-piece non-stick cookware set with glass lids, silicone handles, and an induction-ready base in matte charcoal with a limited-edition gift box and warranty card",
+      "tools_triggered": ["add_to_wishlist"],
+      "expected_output": "The title exceeds 120 characters, so the tool returns an error ('Error: title must be 120 characters or fewer') and nothing is saved; the assistant asks for a shorter name or a product link."
     }
   ]
 }
