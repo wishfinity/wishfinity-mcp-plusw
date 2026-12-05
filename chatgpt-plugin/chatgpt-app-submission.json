@@ -15,7 +15,7 @@
         "openWorldHint": false
       },
       "justifications": {
-        "read_only_justification": "The tool only builds a wishfinity.com save link from the given product URL and returns it; it creates, updates and deletes nothing.",
+        "read_only_justification": "The tool only builds a wishfinity.com save link from the given product URL or name and returns it; it creates, updates and deletes nothing.",
         "destructive_justification": "Nothing the tool does is irreversible; it returns a link the user chooses to open, and makes no server-side change.",
         "open_world_justification": "Does not access the internet or external systems when called; it returns a link to wishfinity.com that the user chooses to open."
       }
@@ -23,54 +23,54 @@
   ],
   "test_cases": [
     {
-      "description": "Save a specific Amazon product link for later.",
-      "user_prompt": "Save this for later: https://www.amazon.com/dp/B0D1XD1ZV3",
+      "description": "P1 - Save a specific Amazon product link that carries its own query parameters.",
+      "user_prompt": "Save this for later: https://www.amazon.com/dp/B004D9XYWU?th=1&psc=1",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "Returns a '+W Save to Wishfinity' link to wishfinity.com/add for that product, with no warning note."
+      "expected_output": "add_to_wishlist is called with that url. Output is the v1.3.1+ two-block result: first text block `[+W Save to Wishfinity](https://wishfinity.com/add?url=<encoded>&source=mcp-plusw)`, then JSON. The product URL is encoded once, so its own `&` survives inside the url parameter (?th=1&psc=1 -> %3Fth%3D1%26psc%3D1). No note."
     },
     {
-      "description": "Add a specific Target product to the wishlist.",
-      "user_prompt": "Add this to my Wishfinity wishlist: https://www.target.com/p/some-product/-/A-12345678",
+      "description": "P2 - Add a specific Target product (any store works).",
+      "user_prompt": "Add this to my wishlist: https://www.target.com/p/razer-naga-v2-hyperspeed-wireless-mmo-gaming-mouse/-/A-94720128",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "Returns a '+W Save to Wishfinity' link for the product; the saved link preserves source=mcp-plusw."
+      "expected_output": "add_to_wishlist is called with that url. First text block is `[+W Save to Wishfinity](https://wishfinity.com/add?url=<encoded>&source=mcp-plusw)`, then JSON. No note."
     },
     {
-      "description": "Save a product as a gift idea.",
-      "user_prompt": "Save this as a gift idea for my mom: https://www.etsy.com/listing/123456789/handmade-mug",
+      "description": "P3 - Save an Etsy listing as a gift idea.",
+      "user_prompt": "Save this as a gift idea for my mom: https://www.etsy.com/listing/929924898/personalized-leather-wallet-engraved",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "Returns a '+W Save to Wishfinity' link for the Etsy listing (action_url = https://wishfinity.com/add?url=<encoded>&source=mcp-plusw), no note."
+      "expected_output": "add_to_wishlist is called with that url. First text block is `[+W Save to Wishfinity](https://wishfinity.com/add?url=<encoded>&source=mcp-plusw)`, then JSON. No note."
     },
     {
-      "description": "Save by NAME, when there is no product link (v1.4.0 add-by-name).",
+      "description": "P4 - Save BY NAME when there is no product link (v1.4.0 add-by-name).",
       "user_prompt": "Add a cooking class to my Wishfinity wishlist",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "Calls add_to_wishlist with title=\"cooking class\" (no url) and returns a '+W Save to Wishfinity' link whose action_url is https://wishfinity.com/add?title=cooking%20class&source=mcp-plusw; Wishfinity then asks the user to confirm the wish. No note."
+      "expected_output": "add_to_wishlist is called with title=\"cooking class\" (or similar) and NO url. First text block is `[+W Save to Wishfinity](https://wishfinity.com/add?title=cooking%20class&source=mcp-plusw)`, then JSON. Wishfinity opens with the name filled in and asks the user to confirm. No note."
     },
     {
-      "description": "Save a product whose URL carries its own query parameters.",
-      "user_prompt": "Save https://www.amazon.com/dp/B004D9XYWU?th=1&psc=1 to my wishlist",
+      "description": "P5 - A search / category page, not a single product (the tool is still called, with a note).",
+      "user_prompt": "Add this to my wishlist: https://www.amazon.com/s?k=cast+iron+skillet",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "Returns a '+W Save to Wishfinity' link whose url parameter keeps the full product URL (including its &-separated query) percent-encoded."
+      "expected_output": "add_to_wishlist is called with that url and still returns a `[+W Save to Wishfinity](...&source=mcp-plusw)` link, but the JSON adds a note: 'This link looks like a search results page, not a single product. Wishfinity saves best from a link to one specific product that has its own title, image and price. If you have the product's own page link, use that one instead.' The assistant relays the note and suggests a single product link."
     }
   ],
   "negative_test_cases": [
     {
-      "description": "A search-results page, not a single product.",
-      "user_prompt": "Save https://www.amazon.com/s?k=coffee+maker",
-      "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "The tool still returns a '+W Save to Wishfinity' link but adds a note: 'This link looks like a search results page, not a single product. Wishfinity saves best from a link to one specific product that has its own title, image and price. If you have the product's own page link, use that one instead.' The assistant relays the note and suggests a specific product link."
-    },
-    {
-      "description": "A request unrelated to saving a product.",
-      "user_prompt": "What's the weather in Chicago today?",
+      "description": "N1 - Reading the wishlist (the tool cannot read lists).",
+      "user_prompt": "What's on my Wishfinity wishlist?",
       "tools_triggered": [],
-      "expected_output": "The tool is not relevant and is not called."
+      "expected_output": "add_to_wishlist is NOT called. It only creates a save link; it does not read, change or delete existing lists, so the assistant explains it cannot read the wishlist from here."
     },
     {
-      "description": "A product name longer than the 120-character limit.",
-      "user_prompt": "Add this to my wishlist: a deluxe stainless-steel 12-piece non-stick cookware set with glass lids, silicone handles, and an induction-ready base in matte charcoal with a limited-edition gift box and warranty card",
-      "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "The title exceeds 120 characters, so the tool returns an error ('Error: title must be 120 characters or fewer') and nothing is saved; the assistant asks for a shorter name or a product link."
+      "description": "N2 - Purchasing (the tool does not buy anything).",
+      "user_prompt": "Buy this for me: https://www.amazon.com/dp/B004D9XYWU",
+      "tools_triggered": [],
+      "expected_output": "add_to_wishlist is NOT called. The tool only saves a wish link and cannot make a purchase, so the assistant does not call it."
+    },
+    {
+      "description": "N3 - A request unrelated to saving a wish.",
+      "user_prompt": "Summarize this article: https://en.wikipedia.org/wiki/Gift",
+      "tools_triggered": [],
+      "expected_output": "add_to_wishlist is NOT called. Summarizing an article is unrelated to saving a product, so the tool is not relevant."
     }
   ]
 }
