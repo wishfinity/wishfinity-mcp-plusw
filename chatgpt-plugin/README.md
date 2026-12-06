@@ -24,10 +24,13 @@ Output lands at `chatgpt-plugin/dist/wishfinity-plugin.zip` (a build artifact �
 upload `chatgpt-app-submission.json` separately when the form asks.
 
 ## Before submitting — open items for Lee / Distribution
-- **`category: "Shopping"` is UNCONFIRMED.** OpenAI's docs publish no category
-  enum (only "Productivity" and "Developer Tools" appear as examples). Pick the
-  real category from the dashboard list at submission; if "Shopping" is not
-  offered, choose the closest and update `plugin.json` + `chatgpt-app-submission.json`.
+- **`category` = `Productivity`** (resolved 2026-12-06). OpenAI's upload checks
+  rejected `Shopping` — it is not on the allowed list (Productivity, Creativity,
+  Developer Tools, Business & Operations, Data & Analytics, Communication,
+  Education & Research, Security, Finance, Healthcare, Travel, Entertainment,
+  Other; per developers.openai.com/plugins/deploy/submission-errors). Distribution
+  chose `Productivity` as the closest fit; set in `plugin.json` +
+  `chatgpt-app-submission.json`.
 - **`longDescription` / listing copy** here is a neutral draft; Distribution
   supplies the final text.
 - **`developerName` = "Wishfinity"**, but OpenAI business verification is under
