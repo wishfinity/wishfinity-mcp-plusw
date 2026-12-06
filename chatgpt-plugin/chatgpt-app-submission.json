@@ -3,8 +3,8 @@
   "app_info": {
     "display_name": "Wishfinity +W",
     "subtitle": "Save products to your wishlist",
-    "description": "Wishfinity +W saves any product to your universal Wishfinity wishlist from a product page link, or just a product name when there isn't a link. +W returns a link that saves it to wishfinity.com, where you can find it again, sort it into lists, and share it with friends and family.",
-    "category": "Shopping"
+    "description": "Wishfinity +W saves any product to your universal Wishfinity wishlist from a product page link, or just a product name when there isn't a link. +W returns a link that opens wishfinity.com to save it, where you can find it again, sort it into lists, and share it with friends and family.",
+    "category": "Productivity"
   },
   "tools": [
     {
