@@ -47,10 +47,10 @@
       "expected_output": "add_to_wishlist is called with title=\"cooking class\" (or similar) and NO url. First text block is `[+W Save to Wishfinity](https://wishfinity.com/add?title=cooking%20class&source=mcp-plusw)`, then JSON. Wishfinity opens with the name filled in and asks the user to confirm. No note."
     },
     {
-      "description": "P5 - A search / category page, not a single product (the tool is still called, with a note).",
-      "user_prompt": "Add this to my wishlist: https://www.amazon.com/s?k=cast+iron+skillet",
+      "description": "P5 - Save BY NAME as a gift idea for someone (second add-by-name case).",
+      "user_prompt": "Save a spa day as a gift idea for my sister in Wishfinity",
       "tools_triggered": ["add_to_wishlist"],
-      "expected_output": "add_to_wishlist is called with that url and still returns a `[+W Save to Wishfinity](...&source=mcp-plusw)` link, but the JSON adds a note: 'This link looks like a search results page, not a single product. Wishfinity saves best from a link to one specific product that has its own title, image and price. If you have the product's own page link, use that one instead.' The assistant relays the note and suggests a single product link."
+      "expected_output": "add_to_wishlist is called with title=\"spa day\" (or similar) and NO url. First text block is `[+W Save to Wishfinity](https://wishfinity.com/add?title=spa%20day&source=mcp-plusw)`, then JSON. Wishfinity opens with the name filled in and asks the user to confirm. Nothing saves until the user confirms on Wishfinity. No note."
     }
   ],
   "negative_test_cases": [
