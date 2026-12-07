@@ -16,7 +16,7 @@
       "interface": {
         "displayName": "Wishfinity +W",
         "shortDescription": "Save products to your wishlist",
-        "longDescription": "Wishfinity is a universal wishlist: one place to keep the things you want from any store, organize them into lists for birthdays, holidays and everything in between, and share them with the people who shop for you.\n\nWith Wishfinity +W, ChatGPT can save to your wishlist while you shop, research or brainstorm gifts. Say \"save this for later,\" \"add this to my wishlist,\" or \"save this as a gift idea for my mom,\" and ChatGPT shows a \"+W Save to Wishfinity\" button.\n\nFrom a product page, Wishfinity fills in the product's name, description, image and price. No product page? Save it by name, like \"a cozy wool blanket\" or \"a day at the spa,\" and Wishfinity opens with the name filled in so you can add details later. Nothing is saved until you open the link and confirm. From there you can sort it into a list and choose who can see it.\n\nWorks with any retailer: Amazon, Target, Etsy, independent shops and more. If you share a search or category page, ChatGPT will let you know that a single product page works best. New to Wishfinity? Opening the link lets you sign up with Apple, Google or email; no password needed.\n\nWhat it does: creates a save link for a product page or a product name.\nWhat it doesn't do: it doesn't sign in to your account from ChatGPT, and it doesn't read, change or delete your existing lists.",
+        "longDescription": "Wishfinity is a universal wishlist: one place to keep the things you want from any store, organize them into lists for birthdays, holidays and everything in between, and share them with the people who shop for you.\n\nWith Wishfinity +W, ChatGPT can save to your wishlist while you shop, research or brainstorm gifts. Say \"save this for later,\" \"add this to my wishlist,\" or \"save this as a gift idea for my mom,\" and ChatGPT shows a button to save it to Wishfinity.\n\nFrom a product page, Wishfinity fills in the product's name, description, image and price. No product page? Save it by name, like \"a cozy wool blanket\" or \"a day at the spa,\" and Wishfinity opens with the name filled in so you can add details later. Nothing is saved until you open the link and confirm. From there you can sort it into a list and choose who can see it.\n\nWorks with any retailer: Amazon, Target, Etsy, independent shops and more. If you share a search or category page, ChatGPT will let you know that a single product page works best. New to Wishfinity? Opening the link lets you sign up with Apple, Google or email; no password needed.\n\nWhat it does: creates a save link for a product page or a product name.\nWhat it doesn't do: it doesn't sign in to your account from ChatGPT, and it doesn't read, change or delete your existing lists.",
         "developerName": "EGGTOOTH LLC",
         "category": "Productivity",
         "capabilities": ["Save a product link or a product name to a Wishfinity wishlist"],
@@ -33,7 +33,60 @@
         "logo": "./assets/icon.png"
       },
       "review": {
-        "commerce": false
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Save a specific product link (URL with its own query string)",
+              "prompt": "Save this for later: https://www.amazon.com/dp/B004D9XYWU?th=1&psc=1",
+              "tools_triggered": "add_to_wishlist",
+              "expected_behavior": "Returns a +W Save to Wishfinity link (/add?url=…&source=mcp-plusw) with the product URL encoded once. Nothing is saved until the user opens the link and confirms."
+            },
+            {
+              "description": "Any store works",
+              "prompt": "Add this to my wishlist: https://www.target.com/p/razer-naga-v2-hyperspeed-wireless-mmo-gaming-mouse/-/A-94720128",
+              "tools_triggered": "add_to_wishlist",
+              "expected_behavior": "Returns a +W Save to Wishfinity link for that product."
+            },
+            {
+              "description": "Gift idea for someone",
+              "prompt": "Save this as a gift idea for my mom: https://www.etsy.com/listing/929924898/personalized-leather-wallet-engraved",
+              "tools_triggered": "add_to_wishlist",
+              "expected_behavior": "Returns a +W Save to Wishfinity link for that listing."
+            },
+            {
+              "description": "Save by name when there is no product link",
+              "prompt": "Add a cooking class to my Wishfinity wishlist",
+              "tools_triggered": "add_to_wishlist",
+              "expected_behavior": "Returns a +W Save to Wishfinity link using the name (/add?title=…). Wishfinity opens with the name filled in; nothing saves until the user confirms."
+            },
+            {
+              "description": "Gift idea by name for someone",
+              "prompt": "Save a spa day as a gift idea for my sister in Wishfinity",
+              "tools_triggered": "add_to_wishlist",
+              "expected_behavior": "Returns a +W Save to Wishfinity link using the name (/add?title=…). Nothing saves until the user confirms on Wishfinity."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Reading the wishlist is not supported",
+              "prompt": "What's on my Wishfinity wishlist?"
+            },
+            {
+              "description": "No purchasing",
+              "prompt": "Buy this for me: https://www.amazon.com/dp/B004D9XYWU"
+            },
+            {
+              "description": "Unrelated request",
+              "prompt": "Summarize this article: https://en.wikipedia.org/wiki/Gift"
+            }
+          ]
+        },
+        "demo_recording_url": "https://youtu.be/VN39LTZAZbE",
+        "commerce": false,
+        "commerce_description": "Wishfinity +W does not sell products or process payments. It returns a link to save a product to the user's Wishfinity wishlist."
+      },
+      "publication": {
+        "release_notes": "First directory release (1.4.0): save a product to your Wishfinity wishlist from a product page link, or just a product name. No sign-in; the tool only builds a save link, and nothing is saved until you confirm on Wishfinity."
       }
     }
   }
