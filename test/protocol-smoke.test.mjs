@@ -28,13 +28,12 @@ const STDIO_ENTRY = join(REPO, "dist", "index.js");
 // change, it is a deliberate protocol-visible change and this harness should
 // be updated in the same commit — never silently.
 const SERVER_NAME = "wishfinity-mcp-plusw";
-// v1.4.1 (G.19 item 5) is a WORKER-ONLY logging release: only the Cloudflare
-// Worker is redeployed, so only its serverInfo + /health report 1.4.1. npm, the
-// MCP registry and the stdio server are NOT republished and stay 1.4.0. The two
-// constants encode that deliberate, documented divergence (realigned at the
-// next real release). See G.19-02.
-const STDIO_VERSION = "1.4.0"; // npm package / dist/index.js serverInfo
-const WORKER_VERSION = "1.4.1"; // deployed Worker serverInfo + /health
+// v1.4.2 (H.6 E3-A/E3-B) is the "next real release" that REALIGNS the two
+// transports after the worker-only 1.4.1 logging deploy: stdio/npm/registry
+// and the Worker all report 1.4.2 again. (If this divergence ever returns,
+// split these two constants back apart.) See H.6-11.
+const STDIO_VERSION = "1.4.2"; // npm package / dist/index.js serverInfo
+const WORKER_VERSION = "1.4.2"; // deployed Worker serverInfo + /health
 const SERVER_VERSION = STDIO_VERSION; // alias used by the stdio assertions
 const ADVERTISED_PROTOCOL = "2025-06-18"; // what the server returns when not asked for a supported legacy one
 const LEGACY_PROTOCOL = "2024-11-05"; // a legacy revision that must still negotiate (back-compat)
@@ -47,6 +46,27 @@ const SEARCH_URL = "https://www.amazon.com/s?k=coffee+maker";
 // v1.4.0 (G.18): add by name.
 const TITLE = "Dyson V15 cordless vacuum";
 const LONG_TITLE = "x".repeat(121); // 121 > the server's 120-char title cap
+// H.6 E3-B fixtures. Non-http(s) schemes the tool boundary must refuse…
+const BAD_SCHEME_URLS = [
+  "file:///etc/passwd",
+  "javascript:alert(1)",
+  "data:text/html,<script>alert(1)</script>",
+  "ftp://example.com/x",
+];
+// …and http(s) URLs aimed at loopback / link-local (incl. cloud metadata) /
+// private / CGNAT ranges, in dotted-decimal, dword, IPv6 and named forms.
+const PRIVATE_HOST_URLS = [
+  "http://169.254.169.254/latest/meta-data/",
+  "http://127.0.0.1/x",
+  "http://2130706433/x",          // dword form of 127.0.0.1 (URL parser canonicalises it)
+  "http://localhost:8080/x",
+  "http://10.0.0.5/x",
+  "http://192.168.1.1/x",
+  "http://172.16.0.9/x",
+  "http://100.100.0.1/x",         // CGNAT 100.64.0.0/10
+  "https://[::1]/x",
+  "http://service.internal/x",
+];
 // v1.2.0 prompts/resources (served on both transports).
 const PROMPT_NAMES = ["save_for_later", "shopping_assistant", "gift_ideas"];
 const RESOURCE_URIS = ["wishfinity://guide", "wishfinity://triggers"];
@@ -273,6 +293,22 @@ test("stdio transport (node dist/index.js)", async (t) => {
       assertToolError(resp.result, "120 characters or fewer");
     });
 
+    // H.6 E3-B: the tool boundary rejects non-http(s) schemes and URLs that
+    // point at the loopback / link-local / private / CGNAT ranges, so it can
+    // never be used to mint an SSRF probe link.
+    await t.test("tools/call rejects non-http(s) scheme URLs", async () => {
+      for (const bad of BAD_SCHEME_URLS) {
+        const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: bad } });
+        assertToolError(resp.result, "http and https");
+      }
+    });
+    await t.test("tools/call rejects private / loopback / metadata hosts", async () => {
+      for (const bad of PRIVATE_HOST_URLS) {
+        const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: bad } });
+        assertToolError(resp.result, "local or private network");
+      }
+    });
+
     // --- prompts + resources (v1.2.0), served on stdio ---
     const sPrompts = (await client.request("prompts/list", {})).result.prompts;
     const sPromptMessages = [];
@@ -402,6 +438,20 @@ test("http transport (in-process worker.fetch)", async (t) => {
   await t.test("tools/call with a 121-char title -> refused", async () => {
     const res = await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { title: LONG_TITLE } }));
     assertToolError((await res.json()).result, "120 characters or fewer");
+  });
+
+  // H.6 E3-B: same tool-boundary URL guard on the HTTP transport.
+  await t.test("tools/call rejects non-http(s) scheme URLs", async () => {
+    for (const bad of BAD_SCHEME_URLS) {
+      const res = await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }));
+      assertToolError((await res.json()).result, "http and https");
+    }
+  });
+  await t.test("tools/call rejects private / loopback / metadata hosts", async () => {
+    for (const bad of PRIVATE_HOST_URLS) {
+      const res = await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }));
+      assertToolError((await res.json()).result, "local or private network");
+    }
   });
 
   // --- prompts + resources (v1.2.0), served on HTTP ---

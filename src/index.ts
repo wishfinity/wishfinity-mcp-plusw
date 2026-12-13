@@ -146,14 +146,63 @@ function generateAddTitleUrl(title: string): string {
   return `${WISHFINITY_ADD_URL}?title=${encodedTitle}&source=mcp-plusw`;
 }
 
-// Validate URL format
-function isValidUrl(url: string): boolean {
-  try {
-    new URL(url);
-    return true;
-  } catch {
-    return false;
+// Validate that a product URL is safe to hand back as a save link.
+//
+// The server never fetches the URL itself, but the link we return is opened in
+// the user's browser and passed to wishfinity.com, so we refuse anything that
+// isn't an ordinary web address:
+//   * non-http(s) schemes (file:, javascript:, data:, ftp:, …);
+//   * hosts on the loopback / link-local / private / CGNAT ranges, which an
+//     assistant could otherwise use to turn us into an SSRF probe-link
+//     generator (e.g. the cloud metadata address 169.254.169.254).
+// Returns { ok: true } or { ok: false, reason } so the caller can give the
+// assistant a short, friendly explanation. (H.6 E3-B.)
+type UrlCheck = { ok: true } | { ok: false; reason: string };
+
+function isBlockedHost(hostname: string): boolean {
+  let host = hostname.toLowerCase();
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1); // IPv6 literal
+  // Named local / internal hosts.
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host.endsWith(".local") || host.endsWith(".internal")) return true;
+  // IPv6 loopback / unspecified / link-local (fe80::/10) / unique-local (fc00::/7).
+  if (host === "::1" || host === "::") return true;
+  if (host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb")) return true;
+  if (host.startsWith("fc") || host.startsWith("fd")) return true;
+  // IPv4-mapped IPv6 (::ffff:a.b.c.d) -> test the embedded IPv4.
+  const mapped = host.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (mapped) host = mapped[1];
+  // IPv4 literal. The WHATWG URL parser already canonicalises hex / octal /
+  // dword forms (0x7f000001, 2130706433, …) to dotted-decimal before we see
+  // the hostname, so this one check covers those encodings too.
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]);
+    if (a === 0 || a === 127 || a === 10) return true;    // this-network / loopback / 10.0.0.0/8
+    if (a === 169 && b === 254) return true;              // link-local incl. 169.254.169.254 metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;     // 172.16.0.0/12
+    if (a === 192 && b === 168) return true;              // 192.168.0.0/16
+    if (a === 100 && b >= 64 && b <= 127) return true;    // CGNAT 100.64.0.0/10
+    if (a >= 224) return true;                            // multicast / reserved
   }
+  return false;
+}
+
+function validateProductUrl(url: string): UrlCheck {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { ok: false, reason: "that doesn't look like a valid web address" };
+  }
+  const scheme = parsed.protocol.toLowerCase();
+  if (scheme !== "http:" && scheme !== "https:") {
+    return { ok: false, reason: "only http and https product links can be saved" };
+  }
+  if (isBlockedHost(parsed.hostname)) {
+    return { ok: false, reason: "that address points to a local or private network and can't be saved" };
+  }
+  return { ok: true };
 }
 
 // Create and configure the MCP server
@@ -161,7 +210,7 @@ function createServer(): Server {
   const server = new Server(
     {
       name: "wishfinity-mcp-plusw",
-      version: "1.4.0",
+      version: "1.4.2",
     },
     {
       capabilities: {
@@ -203,12 +252,13 @@ function createServer(): Server {
     let actionUrl: string;
     let note: string | undefined;
     if (url) {
-      if (!isValidUrl(url)) {
+      const check = validateProductUrl(url);
+      if (!check.ok) {
         return {
           content: [
             {
               type: "text",
-              text: `Error: Invalid URL format: ${url}`,
+              text: `Error: ${check.reason}`,
             },
           ],
           isError: true,
