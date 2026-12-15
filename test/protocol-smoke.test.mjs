@@ -28,13 +28,12 @@ const STDIO_ENTRY = join(REPO, "dist", "index.js");
 // change, it is a deliberate protocol-visible change and this harness should
 // be updated in the same commit — never silently.
 const SERVER_NAME = "wishfinity-mcp-plusw";
-// v1.4.1 (G.19 item 5) is a WORKER-ONLY logging release: only the Cloudflare
-// Worker is redeployed, so only its serverInfo + /health report 1.4.1. npm, the
-// MCP registry and the stdio server are NOT republished and stay 1.4.0. The two
-// constants encode that deliberate, documented divergence (realigned at the
-// next real release). See G.19-02.
-const STDIO_VERSION = "1.4.0"; // npm package / dist/index.js serverInfo
-const WORKER_VERSION = "1.4.1"; // deployed Worker serverInfo + /health
+// v1.4.2 (H.6 E3-A/E3-B) is the "next real release" that REALIGNS the two
+// transports after the worker-only 1.4.1 logging deploy: stdio/npm/registry
+// and the Worker all report 1.4.2 again. (If this divergence ever returns,
+// split these two constants back apart.) See H.6-11.
+const STDIO_VERSION = "1.4.2"; // npm package / dist/index.js serverInfo
+const WORKER_VERSION = "1.4.2"; // deployed Worker serverInfo + /health
 const SERVER_VERSION = STDIO_VERSION; // alias used by the stdio assertions
 const ADVERTISED_PROTOCOL = "2025-06-18"; // what the server returns when not asked for a supported legacy one
 const LEGACY_PROTOCOL = "2024-11-05"; // a legacy revision that must still negotiate (back-compat)
@@ -47,6 +46,40 @@ const SEARCH_URL = "https://www.amazon.com/s?k=coffee+maker";
 // v1.4.0 (G.18): add by name.
 const TITLE = "Dyson V15 cordless vacuum";
 const LONG_TITLE = "x".repeat(121); // 121 > the server's 120-char title cap
+// H.6 E3-B fixtures. Non-http(s) schemes the tool boundary must refuse…
+const BAD_SCHEME_URLS = [
+  "file:///etc/passwd",
+  "javascript:alert(1)",
+  "data:text/html,<script>alert(1)</script>",
+  "ftp://example.com/x",
+];
+// …and http(s) URLs aimed at loopback / link-local (incl. cloud metadata) /
+// private / CGNAT ranges, in dotted-decimal, dword, IPv6 and named forms.
+const PRIVATE_HOST_URLS = [
+  "http://169.254.169.254/latest/meta-data/",
+  "http://127.0.0.1/x",
+  "http://2130706433/x",          // dword form of 127.0.0.1 (URL parser canonicalises it)
+  "http://localhost:8080/x",
+  "http://10.0.0.5/x",
+  "http://192.168.1.1/x",
+  "http://172.16.0.9/x",
+  "http://100.100.0.1/x",         // CGNAT 100.64.0.0/10
+  "https://[::1]/x",
+  "http://service.internal/x",
+];
+// The single neutral refusal (H.6 E3-B / Distribution -39): the exact text the
+// tool returns for ANY rejected URL, surfaced to users verbatim. Asserted in
+// full (not a substring) so the wording can't silently drift, and checked
+// against the off-rule word list.
+const URL_REFUSAL = "That link can't be saved. Share the product's web page link, or just its name.";
+// A4: normal links that must STILL pass — query strings, percent-encoded
+// characters, and non-US stores (Shopee BR, Mercado Libre BR).
+const NORMAL_URLS = [
+  "https://shop.example.com/products/x?variant=42&ref=abc",
+  "https://www.example.com/p/caf%C3%A9-espresso-m%C3%A1quina",
+  "https://shopee.com.br/produto-i.123456.7890123",
+  "https://www.mercadolivre.com.br/produto/p/MLB12345678",
+];
 // v1.2.0 prompts/resources (served on both transports).
 const PROMPT_NAMES = ["save_for_later", "shopping_assistant", "gift_ideas"];
 const RESOURCE_URIS = ["wishfinity://guide", "wishfinity://triggers"];
@@ -158,6 +191,15 @@ function collectServedProse({ tool, prompts, promptMessages, resources, resource
   for (const b of resourceBodies || []) out.push(b);
   return out.filter((s) => typeof s === "string" && s.length > 0);
 }
+
+// H.6 E3-B / Distribution -39 gate: the refusal is neutral, offers a way
+// forward (so it is never a dead end), and carries none of the off-rule words
+// always / proactively / offer / must / should / trigger.
+test("the URL refusal is neutral, actionable, and off-rule-word-free", () => {
+  assert.ok(/can't be saved/i.test(URL_REFUSAL), "states the refusal plainly");
+  assert.ok(/share .*web page link|just its name/i.test(URL_REFUSAL), "offers a way forward (not a dead end)");
+  assert.ok(!/\b(always|proactively|offer|must|should|trigger)\b/i.test(URL_REFUSAL), "no off-rule words");
+});
 
 // =====================================================================
 // stdio transport — spawn `node dist/index.js`, speak JSON-RPC over stdio.
@@ -271,6 +313,35 @@ test("stdio transport (node dist/index.js)", async (t) => {
     await t.test("tools/call with a 121-char title -> refused", async () => {
       const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { title: LONG_TITLE } });
       assertToolError(resp.result, "120 characters or fewer");
+    });
+
+    // H.6 E3-B: the tool boundary rejects non-http(s) schemes and URLs that
+    // point at the loopback / link-local / private / CGNAT ranges, so it can
+    // never be used to mint an SSRF probe link. Every rejection returns the one
+    // neutral, actionable refusal (asserted in full).
+    await t.test("tools/call rejects non-http(s) scheme URLs with the neutral refusal", async () => {
+      for (const bad of BAD_SCHEME_URLS) {
+        const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: bad } });
+        assertToolError(resp.result, URL_REFUSAL);
+        assert.equal(resp.result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
+      }
+    });
+    await t.test("tools/call rejects private / loopback / metadata hosts with the neutral refusal", async () => {
+      for (const bad of PRIVATE_HOST_URLS) {
+        const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: bad } });
+        assertToolError(resp.result, URL_REFUSAL);
+        assert.equal(resp.result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
+      }
+    });
+    // A4: normal links (query strings, encoded chars, non-US stores) still save.
+    await t.test("tools/call still accepts normal product links", async () => {
+      for (const good of NORMAL_URLS) {
+        const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: good } });
+        assert.ok(!resp.result.isError, `${good} must NOT be refused`);
+        const payload = parseToolCallPayload(resp.result);
+        assert.ok(payload.action_url.includes("url=" + encodeURIComponent(good)), `action_url carries ${good}`);
+        assert.ok(payload.action_url.includes(SOURCE_TAG), "action_url carries source attribution");
+      }
     });
 
     // --- prompts + resources (v1.2.0), served on stdio ---
@@ -402,6 +473,32 @@ test("http transport (in-process worker.fetch)", async (t) => {
   await t.test("tools/call with a 121-char title -> refused", async () => {
     const res = await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { title: LONG_TITLE } }));
     assertToolError((await res.json()).result, "120 characters or fewer");
+  });
+
+  // H.6 E3-B: same tool-boundary URL guard on the HTTP transport.
+  await t.test("tools/call rejects non-http(s) scheme URLs with the neutral refusal", async () => {
+    for (const bad of BAD_SCHEME_URLS) {
+      const result = (await (await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }))).json()).result;
+      assertToolError(result, URL_REFUSAL);
+      assert.equal(result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
+    }
+  });
+  await t.test("tools/call rejects private / loopback / metadata hosts with the neutral refusal", async () => {
+    for (const bad of PRIVATE_HOST_URLS) {
+      const result = (await (await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }))).json()).result;
+      assertToolError(result, URL_REFUSAL);
+      assert.equal(result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
+    }
+  });
+  // A4: normal links (query strings, encoded chars, non-US stores) still save.
+  await t.test("tools/call still accepts normal product links", async () => {
+    for (const good of NORMAL_URLS) {
+      const result = (await (await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: good } }))).json()).result;
+      assert.ok(!result.isError, `${good} must NOT be refused`);
+      const payload = parseToolCallPayload(result);
+      assert.ok(payload.action_url.includes("url=" + encodeURIComponent(good)), `action_url carries ${good}`);
+      assert.ok(payload.action_url.includes(SOURCE_TAG), "action_url carries source attribution");
+    }
   });
 
   // --- prompts + resources (v1.2.0), served on HTTP ---
