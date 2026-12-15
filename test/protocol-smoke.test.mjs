@@ -67,6 +67,19 @@ const PRIVATE_HOST_URLS = [
   "https://[::1]/x",
   "http://service.internal/x",
 ];
+// The single neutral refusal (H.6 E3-B / Distribution -39): the exact text the
+// tool returns for ANY rejected URL, surfaced to users verbatim. Asserted in
+// full (not a substring) so the wording can't silently drift, and checked
+// against the off-rule word list.
+const URL_REFUSAL = "That link can't be saved. Share the product's web page link, or just its name.";
+// A4: normal links that must STILL pass — query strings, percent-encoded
+// characters, and non-US stores (Shopee BR, Mercado Libre BR).
+const NORMAL_URLS = [
+  "https://shop.example.com/products/x?variant=42&ref=abc",
+  "https://www.example.com/p/caf%C3%A9-espresso-m%C3%A1quina",
+  "https://shopee.com.br/produto-i.123456.7890123",
+  "https://www.mercadolivre.com.br/produto/p/MLB12345678",
+];
 // v1.2.0 prompts/resources (served on both transports).
 const PROMPT_NAMES = ["save_for_later", "shopping_assistant", "gift_ideas"];
 const RESOURCE_URIS = ["wishfinity://guide", "wishfinity://triggers"];
@@ -178,6 +191,15 @@ function collectServedProse({ tool, prompts, promptMessages, resources, resource
   for (const b of resourceBodies || []) out.push(b);
   return out.filter((s) => typeof s === "string" && s.length > 0);
 }
+
+// H.6 E3-B / Distribution -39 gate: the refusal is neutral, offers a way
+// forward (so it is never a dead end), and carries none of the off-rule words
+// always / proactively / offer / must / should / trigger.
+test("the URL refusal is neutral, actionable, and off-rule-word-free", () => {
+  assert.ok(/can't be saved/i.test(URL_REFUSAL), "states the refusal plainly");
+  assert.ok(/share .*web page link|just its name/i.test(URL_REFUSAL), "offers a way forward (not a dead end)");
+  assert.ok(!/\b(always|proactively|offer|must|should|trigger)\b/i.test(URL_REFUSAL), "no off-rule words");
+});
 
 // =====================================================================
 // stdio transport — spawn `node dist/index.js`, speak JSON-RPC over stdio.
@@ -295,17 +317,30 @@ test("stdio transport (node dist/index.js)", async (t) => {
 
     // H.6 E3-B: the tool boundary rejects non-http(s) schemes and URLs that
     // point at the loopback / link-local / private / CGNAT ranges, so it can
-    // never be used to mint an SSRF probe link.
-    await t.test("tools/call rejects non-http(s) scheme URLs", async () => {
+    // never be used to mint an SSRF probe link. Every rejection returns the one
+    // neutral, actionable refusal (asserted in full).
+    await t.test("tools/call rejects non-http(s) scheme URLs with the neutral refusal", async () => {
       for (const bad of BAD_SCHEME_URLS) {
         const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: bad } });
-        assertToolError(resp.result, "http and https");
+        assertToolError(resp.result, URL_REFUSAL);
+        assert.equal(resp.result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
       }
     });
-    await t.test("tools/call rejects private / loopback / metadata hosts", async () => {
+    await t.test("tools/call rejects private / loopback / metadata hosts with the neutral refusal", async () => {
       for (const bad of PRIVATE_HOST_URLS) {
         const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: bad } });
-        assertToolError(resp.result, "local or private network");
+        assertToolError(resp.result, URL_REFUSAL);
+        assert.equal(resp.result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
+      }
+    });
+    // A4: normal links (query strings, encoded chars, non-US stores) still save.
+    await t.test("tools/call still accepts normal product links", async () => {
+      for (const good of NORMAL_URLS) {
+        const resp = await client.request("tools/call", { name: TOOL_NAME, arguments: { url: good } });
+        assert.ok(!resp.result.isError, `${good} must NOT be refused`);
+        const payload = parseToolCallPayload(resp.result);
+        assert.ok(payload.action_url.includes("url=" + encodeURIComponent(good)), `action_url carries ${good}`);
+        assert.ok(payload.action_url.includes(SOURCE_TAG), "action_url carries source attribution");
       }
     });
 
@@ -441,16 +476,28 @@ test("http transport (in-process worker.fetch)", async (t) => {
   });
 
   // H.6 E3-B: same tool-boundary URL guard on the HTTP transport.
-  await t.test("tools/call rejects non-http(s) scheme URLs", async () => {
+  await t.test("tools/call rejects non-http(s) scheme URLs with the neutral refusal", async () => {
     for (const bad of BAD_SCHEME_URLS) {
-      const res = await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }));
-      assertToolError((await res.json()).result, "http and https");
+      const result = (await (await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }))).json()).result;
+      assertToolError(result, URL_REFUSAL);
+      assert.equal(result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
     }
   });
-  await t.test("tools/call rejects private / loopback / metadata hosts", async () => {
+  await t.test("tools/call rejects private / loopback / metadata hosts with the neutral refusal", async () => {
     for (const bad of PRIVATE_HOST_URLS) {
-      const res = await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }));
-      assertToolError((await res.json()).result, "local or private network");
+      const result = (await (await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: bad } }))).json()).result;
+      assertToolError(result, URL_REFUSAL);
+      assert.equal(result.content[0].text, URL_REFUSAL, `exact refusal text for ${bad}`);
+    }
+  });
+  // A4: normal links (query strings, encoded chars, non-US stores) still save.
+  await t.test("tools/call still accepts normal product links", async () => {
+    for (const good of NORMAL_URLS) {
+      const result = (await (await post(worker, rpc("tools/call", { name: TOOL_NAME, arguments: { url: good } }))).json()).result;
+      assert.ok(!result.isError, `${good} must NOT be refused`);
+      const payload = parseToolCallPayload(result);
+      assert.ok(payload.action_url.includes("url=" + encodeURIComponent(good)), `action_url carries ${good}`);
+      assert.ok(payload.action_url.includes(SOURCE_TAG), "action_url carries source attribution");
     }
   });
 

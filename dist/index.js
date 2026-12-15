@@ -164,20 +164,26 @@ function isBlockedHost(hostname) {
     }
     return false;
 }
+// One neutral, actionable refusal for every rejected URL (unparseable, non-web
+// scheme, or private/loopback host). It never dead-ends the user — it points at
+// the two things that always work (a web page link, or a plain name) — and
+// carries none of the off-rule words (always/proactively/offer/must/should/
+// trigger). Assistants surface this verbatim. (H.6 E3-B / Distribution -39.)
+const URL_REFUSAL = "That link can't be saved. Share the product's web page link, or just its name.";
 function validateProductUrl(url) {
     let parsed;
     try {
         parsed = new URL(url);
     }
     catch {
-        return { ok: false, reason: "that doesn't look like a valid web address" };
+        return { ok: false, reason: URL_REFUSAL };
     }
     const scheme = parsed.protocol.toLowerCase();
     if (scheme !== "http:" && scheme !== "https:") {
-        return { ok: false, reason: "only http and https product links can be saved" };
+        return { ok: false, reason: URL_REFUSAL };
     }
     if (isBlockedHost(parsed.hostname)) {
-        return { ok: false, reason: "that address points to a local or private network and can't be saved" };
+        return { ok: false, reason: URL_REFUSAL };
     }
     return { ok: true };
 }
@@ -226,7 +232,7 @@ function createServer() {
                     content: [
                         {
                             type: "text",
-                            text: `Error: ${check.reason}`,
+                            text: check.reason,
                         },
                     ],
                     isError: true,
